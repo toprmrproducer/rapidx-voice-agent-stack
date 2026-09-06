@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RapidX Voice Agent Stack — Repo Walkthrough</title>
+<style>
+  :root {
+    --bg: #0a0d10;
+    --panel: #12171c;
+    --panel-line: rgba(255,255,255,.08);
+    --ink: #e8edf0;
+    --ink-dim: #8a97a0;
+    --accent: #5fd4c4;
+    --accent-dim: rgba(95,212,196,.14);
+    --amber: #e8b96a;
+    --mono: "SF Mono", "Fira Code", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+  #deck {
+    position: relative;
+    width: 100vw; height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .slide {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    justify-content: safe center;
+    overflow-y: auto;
+    padding: 9vh 8vw 14vh;
+    opacity: 0;
+    transform: translateX(24px);
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  .slide.active { display: flex; opacity: 1; transform: translateX(0); }
+  .slide.leaving { opacity: 0; transform: translateX(-24px); }
+  .slide-inner { width: 100%; max-width: 920px; }
+  .eyebrow {
+    font-size: 12px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--accent); font-weight: 600; margin-bottom: 14px;
+  }
+  h1 { font-size: clamp(28px, 4.2vw, 46px); line-height: 1.15; margin: 0 0 16px; font-weight: 700; letter-spacing: -.01em; }
+  h2 { font-size: clamp(22px, 3.2vw, 32px); line-height: 1.2; margin: 0 0 20px; font-weight: 700; letter-spacing: -.01em; }
+  p.lede { font-size: 17px; line-height: 1.6; color: var(--ink-dim); max-width: 62ch; margin: 0 0 8px; }
+  .tag { display: inline-block; background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(95,212,196,.3);
+    border-radius: 999px; padding: 4px 12px; font-size: 12.5px; font-weight: 600; margin: 3px 6px 3px 0; font-family: var(--mono); }
+  .grid { display: grid; gap: 12px; width: 100%; margin-top: 22px; }
+  .grid.cols-2 { grid-template-columns: 1fr 1fr; }
+  .card {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 16px 18px; text-align: left;
+  }
+  .card .path { font-family: var(--mono); font-size: 13.5px; color: var(--accent); font-weight: 600; margin-bottom: 6px; }
+  .card .desc { font-size: 13.5px; color: var(--ink-dim); line-height: 1.5; }
+  .table-wrap { width: 100%; overflow-x: auto; margin-top: 20px; }
+  table.stack { width: 100%; min-width: 480px; border-collapse: collapse; font-size: 14.5px; margin-top: 0; }
+  table.stack th { text-align: left; color: var(--ink-dim); font-weight: 600; font-size: 11.5px; text-transform: uppercase;
+    letter-spacing: .06em; padding: 0 14px 10px 0; border-bottom: 1px solid var(--panel-line); }
+  table.stack td { padding: 11px 14px 11px 0; border-bottom: 1px solid var(--panel-line); vertical-align: top; }
+  table.stack td.k { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  table.stack td.v { font-family: var(--mono); white-space: nowrap; color: var(--ink); }
+  table.stack tr:last-child td { border-bottom: none; }
+  .tree {
+    font-family: var(--mono); font-size: 13.5px; line-height: 1.85; text-align: left;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px;
+    padding: 20px 26px; width: 100%; margin-top: 18px; color: var(--ink-dim);
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+  .tree .dir { color: var(--accent); font-weight: 700; }
+  .tree .comment { color: #566069; }
+  .tree .hl { color: var(--amber); }
+  .steps { list-style: none; margin: 22px 0 0; padding: 0; width: 100%; counter-reset: step; }
+  .steps li { counter-increment: step; display: flex; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--panel-line); }
+  .steps li:last-child { border-bottom: none; }
+  .steps li::before {
+    content: counter(step); flex: none; width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent-dim); color: var(--accent); font-weight: 700; font-size: 13px;
+    display: flex; align-items: center; justify-content: center; font-family: var(--mono);
+  }
+  .steps li .txt { font-size: 14.5px; color: var(--ink); padding-top: 3px; }
+  .steps li code { font-family: var(--mono); color: var(--accent); font-size: 13px; }
+  .big-stat { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; }
+  .big-stat .num { font-size: clamp(40px, 6vw, 64px); font-weight: 800; color: var(--accent); font-family: var(--mono); line-height: 1; }
+  .big-stat .unit { font-size: 16px; color: var(--ink-dim); }
+  ul.bullets { margin: 18px 0 0; padding: 0; list-style: none; width: 100%; }
+  ul.bullets li { font-size: 15px; line-height: 1.6; color: var(--ink); padding: 7px 0 7px 22px; position: relative; }
+  ul.bullets li::before { content: "→"; position: absolute; left: 0; color: var(--accent); }
+  ul.bullets b { color: var(--ink); }
+  .kicker-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  a.link { color: var(--accent); text-decoration: none; border-bottom: 1px solid rgba(95,212,196,.35); }
+  a.link:hover { border-bottom-color: var(--accent); }
+  /* nav */
+  #nav {
+    position: fixed; bottom: 22px; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: center; gap: 18px;
+    z-index: 20;
+  }
+  #nav button {
+    background: var(--panel); border: 1px solid var(--panel-line); color: var(--ink);
+    width: 38px; height: 38px; border-radius: 50%; cursor: pointer; font-size: 16px;
+    display: flex; align-items: center; justify-content: center; transition: border-color .15s;
+  }
+  #nav button:hover { border-color: var(--accent); color: var(--accent); }
+  #nav button:disabled { opacity: .3; cursor: default; }
+  #dots { display: flex; gap: 7px; }
+  #dots span {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--panel-line); cursor: pointer;
+    transition: background .15s, transform .15s;
+  }
+  #dots span.active { background: var(--accent); transform: scale(1.3); }
+  #counter { position: fixed; top: 22px; right: 26px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-dim); z-index: 20; }
+  #home {
+    position: fixed; top: 22px; left: 26px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-dim);
+    text-decoration: none; z-index: 20; letter-spacing: .04em;
+  }
+  #home:hover { color: var(--accent); }
+  @media (max-width: 720px) {
+    .grid.cols-2 { grid-template-columns: 1fr; }
+    table.stack td.v, table.stack td.k { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+
+<a id="home" href="https://github.com/toprmrproducer/rapidx-voice-agent-stack" target="_blank" rel="noopener">rapidx-voice-agent-stack ↗</a>
+<div id="counter">01 / 12</div>
+
+<div id="deck">
+
+  <!-- 1: Title -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Repo walkthrough</div>
+      <h1>RapidX Voice Agent Stack</h1>
+      <p class="lede">A self-hosted AI phone agent that answers and places real calls — bare Ubuntu box to a ringing phone in six scripted steps. No SaaS in the middle; every key stays on your own server.</p>
+      <div class="big-stat"><span class="num">~₹1.6</span><span class="unit">per minute, promo rates — against ₹15–20/min on ElevenLabs + Twilio + GPT</span></div>
+      <div class="kicker-badges" style="margin-top:26px;">
+        <span class="tag">Dograh</span><span class="tag">Vobiz</span><span class="tag">Deepgram</span><span class="tag">Groq</span><span class="tag">Rumik Silk</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2: Quick start -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Getting started</div>
+      <h2>Four commands to a live agent</h2>
+      <ol class="steps">
+        <li><span class="txt">Clone the repo — <code>git clone https://github.com/toprmrproducer/rapidx-voice-agent-stack.git</code></span></li>
+        <li><span class="txt">Copy the env template and fill in 8 values — <code>cp .env.example .env</code></span></li>
+        <li><span class="txt">Run the deploy script — <code>bash deploy/01-deploy-dograh.sh</code></span></li>
+        <li><span class="txt">Or hand the whole thing to a coding agent — paste <code>ONE-SHOT-PROMPT.md</code> and it runs end to end</span></li>
+      </ol>
+      <p class="lede" style="margin-top:22px;">Requirements: an Ubuntu 24.04 VPS (4GB RAM recommended), a Vobiz number, and API keys for Deepgram, Groq and Rumik. HTTPS comes free via sslip.io — no DNS setup needed.</p>
+    </div>
+  </section>
+
+  <!-- 3: The stack -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Architecture</div>
+      <h2>Every layer is swappable</h2>
+      <div class="table-wrap">
+      <table class="stack">
+        <tr><th>Layer</th><th>Component</th><th>Why</th></tr>
+        <tr><td class="k">Orchestrator</td><td class="v">Dograh (OSS)</td><td>Node-graph agents, VAD, turn detection, recordings, run logs</td></tr>
+        <tr><td class="k">Telephony</td><td class="v">Vobiz</td><td>Native Dograh provider, Plivo-compatible, Indian numbers</td></tr>
+        <tr><td class="k">Speech → text</td><td class="v">Deepgram nova-3</td><td>Multilingual, holds up on an 8k phone stream</td></tr>
+        <tr><td class="k">Brain</td><td class="v">Groq llama-3.3-70b</td><td>Fast enough the reply pause isn't noticeable</td></tr>
+        <tr><td class="k">Voice</td><td class="v">Rumik Silk (mulberry)</td><td>~20x cheaper than ElevenLabs at promo rates</td></tr>
+        <tr><td class="k">Console</td><td class="v">RapidX Voice Studio</td><td>Zero-dependency Node app — agent builder + voice studio</td></tr>
+      </table>
+      </div>
+      <p class="lede" style="margin-top:18px;">Dograh natively also supports Twilio, Telnyx, Plivo, Vonage and Cloudonix for telephony — the pipeline takes any STT/LLM/TTS provider in its registry.</p>
+    </div>
+  </section>
+
+  <!-- 4: Root layout -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Folder structure — 1 of 6</div>
+      <h2>Repo root</h2>
+      <div class="tree">ONE-SHOT-PROMPT.md   <span class="comment"># paste-into-an-agent version of the whole setup</span>
+.env.example         <span class="comment"># every value you need, with notes on each</span>
+README.md            <span class="comment"># start here</span>
+SECURITY.md · SECURITY-AUDIT.md · THREAT-MODEL.md
+
+<span class="dir">deploy/</span>              <span class="comment"># six scripts, bare VPS → ringing phone</span>
+<span class="dir">workflows/</span>           <span class="comment"># the agent's node graph, importable as-is</span>
+<span class="dir">prompts/</span>            <span class="comment"># the full Ria persona prompt stack</span>
+<span class="dir">docs/</span>               <span class="comment"># overlay notes, troubleshooting, pricing</span>
+<span class="dir">dashboard/</span>          <span class="comment"># RapidX Voice Studio console</span>
+<span class="dir">rumik-overlay-local/</span> <span class="comment"># local copy of the Rumik TTS provider patch</span></div>
+    </div>
+  </section>
+
+  <!-- 5: deploy/ -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Folder structure — 2 of 6</div>
+      <h2><span style="color:var(--accent);">deploy/</span> — six scripts, in order</h2>
+      <div class="grid cols-2">
+        <div class="card"><div class="path">01-deploy-dograh.sh</div><div class="desc">Bare VPS → Dograh with HTTPS: swap, firewall, Let's Encrypt cert</div></div>
+        <div class="card"><div class="path">02-build-rumik-overlay.sh</div><div class="desc">Adds Rumik as a TTS provider on top of the base Dograh image</div></div>
+        <div class="card"><div class="path">03-configure.sh</div><div class="desc">Telephony + phone number + model pipeline + workflow, wired together</div></div>
+        <div class="card"><div class="path">04-check-interrupts.sh</div><div class="desc">Verifies and fixes barge-in behavior, then republishes the workflow</div></div>
+        <div class="card"><div class="path">05-place-call.sh</div><div class="desc">Places a real outbound call and reads the run record back</div></div>
+        <div class="card"><div class="path">06-deploy-dashboard.sh</div><div class="desc">Optional console, up on port 8787</div></div>
+      </div>
+      <p class="lede" style="margin-top:18px;">Plus <code style="color:var(--accent);font-family:var(--mono);">rumik-overlay/Dockerfile</code> — the actual overlay image built by step 2.</p>
+    </div>
+  </section>
+
+  <!-- 6: workflows + prompts -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Folder structure — 3 of 6</div>
+      <h2>The agent itself</h2>
+      <div class="grid cols-2">
+        <div class="card">
+          <div class="path">workflows/ria-receptionist.json</div>
+          <div class="desc">The 4-node agent graph — import as-is into Dograh, or use as the template for your own.</div>
+        </div>
+        <div class="card">
+          <div class="path">workflows/rumik-one-rupee-demo.json</div>
+          <div class="desc">A minimal demo workflow tuned to the promo-rate Rumik pricing.</div>
+        </div>
+        <div class="card">
+          <div class="path">prompts/ria-system-prompts.md</div>
+          <div class="desc">The full, untruncated prompt stack for Ria — the working receptionist persona — plus notes on <i>why</i> it's written the way it is.</div>
+        </div>
+        <div class="card">
+          <div class="path">Swap two blocks</div>
+          <div class="desc">The persona and the workflow are deliberately separated so this becomes <i>your</i> business's receptionist with minimal edits.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7: docs/ -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Folder structure — 4 of 6</div>
+      <h2><span style="color:var(--accent);">docs/</span> — the reference material</h2>
+      <div class="grid cols-2">
+        <div class="card"><div class="path">RUMIK-OVERLAY.md</div><div class="desc">How the Rumik TTS provider gets added to Dograh, including the <code>--no-deps</code> trap that silently breaks the box if skipped.</div></div>
+        <div class="card"><div class="path">TROUBLESHOOTING.md</div><div class="desc">Every real failure hit building this stack — with the real fix, not a guess.</div></div>
+        <div class="card"><div class="path">PRICING.md</div><div class="desc">The measured per-minute cost breakdown, and how far the "1 rupee a minute" claim can honestly be pushed.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8: pricing detail -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">From docs/PRICING.md</div>
+      <h2>What a minute actually costs</h2>
+      <div class="table-wrap">
+      <table class="stack">
+        <tr><th>Layer</th><th>Provider</th><th>Per minute</th></tr>
+        <tr><td class="k">Telephony</td><td class="v">Vobiz</td><td>₹0.70</td></tr>
+        <tr><td class="k">Speech → text</td><td class="v">Deepgram nova-3</td><td>₹0.50</td></tr>
+        <tr><td class="k">Brain</td><td class="v">Groq llama-3.3-70b</td><td>~₹0.12</td></tr>
+        <tr><td class="k">Voice</td><td class="v">Rumik mulberry, promo</td><td>~₹0.25</td></tr>
+        <tr><td class="k" style="color:var(--amber);">Total, promo</td><td class="v" style="color:var(--amber);"></td><td style="color:var(--amber);font-weight:700;">~₹1.6/min</td></tr>
+        <tr><td class="k" style="color:var(--ink-dim);">Total, permanent rate</td><td class="v"></td><td>~₹2.6/min</td></tr>
+      </table>
+      </div>
+      <p class="lede" style="margin-top:16px;">At 3,500 min/month against a ₹40,000 retainer: <b style="color:var(--ink);">86% gross margin</b> on promo rates, <b style="color:var(--ink);">78%</b> on permanent.</p>
+    </div>
+  </section>
+
+  <!-- 9: dashboard/ -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Folder structure — 5 of 6</div>
+      <h2><span style="color:var(--accent);">dashboard/</span> — RapidX Voice Studio</h2>
+      <p class="lede">Zero build step, one pinned runtime dependency (<code style="font-family:var(--mono);color:var(--accent);">ws</code>). Serves the management console directly with <code style="font-family:var(--mono);color:var(--accent);">server.js</code>.</p>
+      <ul class="bullets">
+        <li><b>src/ · lib/ · public/</b> — the console's frontend and shared logic</li>
+        <li><b>scripts/ · setup.sh</b> — install and bootstrap the console on a fresh box</li>
+        <li><b>SPEC.md · DESIGN.md</b> — what the console does and how it's laid out</li>
+        <li><b>SAAS-API.md · SAAS-QA-CHECKLIST.md</b> — the multi-tenant control-plane surface: isolated tenants, roles, wallets, PayU checkout</li>
+        <li><b>DEMO-LINKS.md</b> — live demo references</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 10: rumik-overlay-local -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Folder structure — 6 of 6</div>
+      <h2><span style="color:var(--accent);">rumik-overlay-local/</span> — the TTS patch, unpacked</h2>
+      <p class="lede">A local, inspectable copy of exactly what <code style="font-family:var(--mono);color:var(--accent);">deploy/02-build-rumik-overlay.sh</code> builds into the image — three files copied straight over Dograh's own config, plus the Dockerfile that assembles it.</p>
+      <div class="tree">Dockerfile          <span class="comment"># FROM dograh-api:latest, --no-deps pip install of pipecat-rumik</span>
+registry.py         <span class="comment"># registers Rumik as a provider choice</span>
+check_validity.py   <span class="comment"># validates Rumik config before a workflow can publish</span>
+service_factory.py  <span class="comment"># wires Rumik into Dograh's TTS service factory</span></div>
+      <p class="lede" style="margin-top:16px;"><code style="font-family:var(--mono);color:var(--amber);">--no-deps</code> is load-bearing: Dograh vendors a pinned pipecat fork that reports as version 0.0.0.dev0, and a normal install would pull upstream pipecat over it and break the box.</p>
+    </div>
+  </section>
+
+  <!-- 11: security -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Also in the repo root</div>
+      <h2>Security posture, documented up front</h2>
+      <div class="grid cols-2">
+        <div class="card"><div class="path">SECURITY.md</div><div class="desc">How to report a vulnerability, and what's in scope.</div></div>
+        <div class="card"><div class="path">SECURITY-AUDIT.md</div><div class="desc">A real, self-run audit of the stack as shipped — findings, not just a checklist.</div></div>
+        <div class="card"><div class="path">THREAT-MODEL.md</div><div class="desc">What this stack does and doesn't defend against, stated plainly.</div></div>
+        <div class="card"><div class="path">LICENSE</div><div class="desc">Terms for using and modifying this repo.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12: closing -->
+  <section class="slide">
+    <div class="slide-inner">
+      <div class="eyebrow">Start here</div>
+      <h2>Six folders, one working phone agent</h2>
+      <ul class="bullets">
+        <li><b>Read</b> <a class="link" href="https://github.com/toprmrproducer/rapidx-voice-agent-stack/blob/main/README.md" target="_blank" rel="noopener">README.md</a> for the full setup</li>
+        <li><b>Run</b> <code style="font-family:var(--mono);color:var(--accent);">deploy/01-deploy-dograh.sh</code> through <code style="font-family:var(--mono);color:var(--accent);">05-place-call.sh</code> in order</li>
+        <li><b>Customize</b> <code style="font-family:var(--mono);color:var(--accent);">prompts/ria-system-prompts.md</code> and <code style="font-family:var(--mono);color:var(--accent);">workflows/ria-receptionist.json</code> for your own business</li>
+        <li><b>Reference</b> <code style="font-family:var(--mono);color:var(--accent);">docs/</code> whenever something doesn't behave the way you'd expect</li>
+      </ul>
+      <p class="lede" style="margin-top:26px;"><a class="link" href="https://github.com/toprmrproducer/rapidx-voice-agent-stack" target="_blank" rel="noopener">github.com/toprmrproducer/rapidx-voice-agent-stack ↗</a></p>
+    </div>
+  </section>
+
+</div>
+
+<div id="nav">
+  <button id="prevBtn" aria-label="Previous">‹</button>
+  <div id="dots"></div>
+  <button id="nextBtn" aria-label="Next">›</button>
+</div>
+
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var dotsEl = document.getElementById('dots');
+  var counterEl = document.getElementById('counter');
+  var i = 0;
+
+  slides.forEach(function (_, idx) {
+    var d = document.createElement('span');
+    d.addEventListener('click', function () { go(idx); });
+    dotsEl.appendChild(d);
+  });
+  var dots = Array.prototype.slice.call(dotsEl.children);
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  function render() {
+    slides.forEach(function (s, idx) { s.classList.toggle('active', idx === i); });
+    dots.forEach(function (d, idx) { d.classList.toggle('active', idx === i); });
+    counterEl.textContent = pad(i + 1) + ' / ' + pad(slides.length);
+    document.getElementById('prevBtn').disabled = i === 0;
+    document.getElementById('nextBtn').disabled = i === slides.length - 1;
+  }
+
+  function go(idx) {
+    i = Math.max(0, Math.min(slides.length - 1, idx));
+    render();
+  }
+
+  document.getElementById('prevBtn').addEventListener('click', function () { go(i - 1); });
+  document.getElementById('nextBtn').addEventListener('click', function () { go(i + 1); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(i + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(i - 1); }
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(slides.length - 1);
+  });
+
+  var touchStartX = null;
+  document.addEventListener('touchstart', function (e) { touchStartX = e.changedTouches[0].screenX; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (touchStartX === null) return;
+    var dx = e.changedTouches[0].screenX - touchStartX;
+    if (Math.abs(dx) > 50) go(dx < 0 ? i + 1 : i - 1);
+    touchStartX = null;
+  }, { passive: true });
+
+  render();
+})();
+</script>
+
+</body>
+</html>
